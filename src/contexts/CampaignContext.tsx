@@ -1,12 +1,17 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import { ProcessedCampaignData, Filters, CampaignSummary, CampaignMetrics } from '../types/campaign';
-import { fetchCampaignData } from '../services/api';
+import { fetchCampaignData, fetchSearchTerms } from '../services/api';
 import { AGENCY_NAME } from '../config/agency';
 import { subDays, isAfter, startOfDay } from 'date-fns';
 
 interface CampaignContextType {
   data: ProcessedCampaignData[];
   filteredData: ProcessedCampaignData[];
+  /**
+   * Termos de busca do Google Search com os filtros aplicados. Ficam fora de
+   * `data` porque a entrega do Google Search já está lá, em linhas de total.
+   */
+  filteredSearchTerms: ProcessedCampaignData[];
   filters: Filters;
   setFilters: (filters: Filters) => void;
   loading: boolean;
@@ -37,9 +42,52 @@ interface CampaignProviderProps {
   children: ReactNode;
 }
 
+/** Limpeza comum a todas as fontes antes de entrar no dashboard. */
+const prepareRows = (rows: ProcessedCampaignData[]): ProcessedCampaignData[] => {
+  // Corte D-1: o dia corrente ainda está com entrega parcial, então só
+  // entram dados até ontem. Feito aqui uma vez para valer em todos os
+  // níveis (agência, cliente, campanha, PI) e em todos os componentes.
+  const today = startOfDay(new Date());
+
+  return rows
+    // Remove linhas sem campanha definida
+    .filter(item => item.campanha && item.campanha.trim() !== '' && item.date < today)
+    // Normaliza números de PI removendo zeros à esquerda
+    .map(item => ({
+      ...item,
+      numeroPi: item.numeroPi ? item.numeroPi.replace(/^0+/, '') || '0' : item.numeroPi
+    }));
+};
+
+const applyFilters = (rows: ProcessedCampaignData[], filters: Filters): ProcessedCampaignData[] => {
+  let filtered = [...rows];
+
+  if (filters.dateRange.start) {
+    filtered = filtered.filter(d => d.date >= filters.dateRange.start!);
+  }
+  if (filters.dateRange.end) {
+    filtered = filtered.filter(d => d.date <= filters.dateRange.end!);
+  }
+  if (filters.campanha.length > 0) {
+    filtered = filtered.filter(d => filters.campanha.includes(d.campanha));
+  }
+  if (filters.numeroPi) {
+    filtered = filtered.filter(d => d.numeroPi === filters.numeroPi);
+  }
+  if (filters.veiculo.length > 0) {
+    filtered = filtered.filter(d => filters.veiculo.includes(d.veiculo));
+  }
+  if (filters.tipoDeCompra.length > 0) {
+    filtered = filtered.filter(d => filters.tipoDeCompra.includes(d.tipoDeCompra));
+  }
+
+  return filtered;
+};
+
 export const CampaignProvider = ({ children }: CampaignProviderProps) => {
   const [data, setData] = useState<ProcessedCampaignData[]>([]);
   const [filteredData, setFilteredData] = useState<ProcessedCampaignData[]>([]);
+  const [searchTerms, setSearchTerms] = useState<ProcessedCampaignData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>({
@@ -55,29 +103,10 @@ export const CampaignProvider = ({ children }: CampaignProviderProps) => {
       try {
         setLoading(true);
 
-        const campaignData = await fetchCampaignData();
+        const campaignData = prepareRows(await fetchCampaignData());
 
-        // Corte D-1: o dia corrente ainda está com entrega parcial, então só
-        // entram dados até ontem. Feito aqui uma vez para valer em todos os
-        // níveis (agência, cliente, campanha, PI) e em todos os componentes.
-        const today = startOfDay(new Date());
-
-        // Remove linhas sem campanha definida
-        const filteredCampaignData = campaignData.filter(
-          item => item.campanha && item.campanha.trim() !== '' && item.date < today
-        );
-
-        // Normaliza números de PI removendo zeros à esquerda
-        const normalizedData = filteredCampaignData.map(item => {
-          let normalizedPI = item.numeroPi;
-          if (normalizedPI) {
-            normalizedPI = normalizedPI.replace(/^0+/, '') || '0';
-          }
-          return { ...item, numeroPi: normalizedPI };
-        });
-
-        setData(normalizedData);
-        setFilteredData(normalizedData);
+        setData(campaignData);
+        setFilteredData(campaignData);
         setError(null);
       } catch (err) {
         setError('Erro ao carregar dados das campanhas');
@@ -88,32 +117,22 @@ export const CampaignProvider = ({ children }: CampaignProviderProps) => {
     };
 
     loadData();
+
+    // Carrega à parte: é a fonte mais pesada e só alimenta um card, então não
+    // segura a abertura do dashboard. O card aparece quando ela chega.
+    fetchSearchTerms()
+      .then(rows => setSearchTerms(prepareRows(rows)))
+      .catch(err => console.error('Erro ao carregar termos de busca:', err));
   }, []);
 
   useEffect(() => {
-    let filtered = [...data];
-
-    if (filters.dateRange.start) {
-      filtered = filtered.filter(d => d.date >= filters.dateRange.start!);
-    }
-    if (filters.dateRange.end) {
-      filtered = filtered.filter(d => d.date <= filters.dateRange.end!);
-    }
-    if (filters.campanha.length > 0) {
-      filtered = filtered.filter(d => filters.campanha.includes(d.campanha));
-    }
-    if (filters.numeroPi) {
-      filtered = filtered.filter(d => d.numeroPi === filters.numeroPi);
-    }
-    if (filters.veiculo.length > 0) {
-      filtered = filtered.filter(d => filters.veiculo.includes(d.veiculo));
-    }
-    if (filters.tipoDeCompra.length > 0) {
-      filtered = filtered.filter(d => filters.tipoDeCompra.includes(d.tipoDeCompra));
-    }
-
-    setFilteredData(filtered);
+    setFilteredData(applyFilters(data, filters));
   }, [filters, data]);
+
+  const filteredSearchTerms = useMemo(
+    () => applyFilters(searchTerms, filters),
+    [searchTerms, filters]
+  );
 
   const calculateMetrics = (dataSet: ProcessedCampaignData[]): CampaignMetrics => {
     const totals = dataSet.reduce(
@@ -189,6 +208,7 @@ export const CampaignProvider = ({ children }: CampaignProviderProps) => {
       value={{
         data,
         filteredData,
+        filteredSearchTerms,
         filters,
         setFilters,
         loading,

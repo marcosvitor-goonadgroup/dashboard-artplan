@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { CampaignProvider, useCampaign } from './contexts/CampaignContext';
 import ClientDashboard from './pages/ClientDashboard';
 import CampaignDashboard from './pages/CampaignDashboard';
@@ -19,10 +19,11 @@ import ParticlesBackground from './components/ParticlesBackground';
 import PIInfoCard from './components/PIInfoCard';
 import SearchTermsAnalysis from './components/SearchTermsAnalysis';
 import { toSearchTermsData } from './utils/searchTerms';
+import { ProcessedCampaignData } from './types/campaign';
 import { subDays, format } from 'date-fns';
 
 const DashboardContent = () => {
-  const { loading, error, campaigns, filteredData, filters, setFilters, data, agencia } = useCampaign();
+  const { loading, error, campaigns, filteredData, filteredSearchTerms, filters, setFilters, data, agencia } = useCampaign();
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [selectedCampaign, setSelectedCampaign] = useState<string | null>(null);
   const [periodFilter, setPeriodFilter] = useState<'7days' | 'all'>('7days');
@@ -114,8 +115,9 @@ const DashboardContent = () => {
     return benchmarksByVehicle;
   }, [data]);
 
-  const displayData = useMemo(() => {
-    let filteredDataCopy = filteredData;
+  // Recorte da tela (período + seleções), o mesmo para a entrega e para os termos de busca
+  const applySelection = useCallback((rows: ProcessedCampaignData[]) => {
+    let filteredDataCopy = rows;
 
     // Filter by period - usa os últimos 7 dias disponíveis nos dados
     if (periodFilter === '7days') {
@@ -143,7 +145,9 @@ const DashboardContent = () => {
     }
 
     return filteredDataCopy;
-  }, [filteredData, selectedCampaign, periodFilter, selectedVehicle, selectedPI, selectedClient, sevenDaysAgoFromMaxDate]);
+  }, [selectedCampaign, periodFilter, selectedVehicle, selectedPI, selectedClient, sevenDaysAgoFromMaxDate]);
+
+  const displayData = useMemo(() => applySelection(filteredData), [applySelection, filteredData]);
 
   // Calcula as métricas do período anterior (para comparação)
   const previousPeriodMetrics = useMemo(() => {
@@ -219,7 +223,10 @@ const DashboardContent = () => {
   }, [displayData]);
 
   // Termos de busca do Google Search para o card dedicado
-  const searchTermsData = useMemo(() => toSearchTermsData(displayData), [displayData]);
+  const searchTermsData = useMemo(
+    () => toSearchTermsData(applySelection(filteredSearchTerms)),
+    [applySelection, filteredSearchTerms]
+  );
 
   const activeFiltersCount = useMemo(() => {
     let count = 0;

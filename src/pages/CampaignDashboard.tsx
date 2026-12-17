@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { CampaignProvider, useCampaign } from '../contexts/CampaignContext';
 import BigNumbers from '../components/BigNumbers';
 import ImpressionsChart from '../components/ImpressionsChart';
@@ -16,6 +16,7 @@ import adDeskWhite from '../images/ad-desk-white.svg';
 import { subDays, startOfDay, format } from 'date-fns';
 import { toSlug } from '../utils/slug';
 import { toSearchTermsData } from '../utils/searchTerms';
+import { ProcessedCampaignData } from '../types/campaign';
 
 interface CampaignDashboardProps {
   clientSlug: string;
@@ -71,7 +72,7 @@ const CampaignDashboardContent = ({
   clientSlug,
   campaignSlug,
 }: CampaignDashboardProps) => {
-  const { loading, error, filteredData, filters, setFilters, data, agencia } = useCampaign();
+  const { loading, error, filteredData, filteredSearchTerms, filters, setFilters, data, agencia } = useCampaign();
 
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [periodFilter, setPeriodFilter] = useState<'7days' | 'all'>('7days');
@@ -166,14 +167,16 @@ const CampaignDashboardContent = ({
     return map;
   }, [data]);
 
-  // displayData: campanha + período + veículo + PI
-  const displayData = useMemo(() => {
-    let d = campaignData;
+  // Recorte da tela (período + veículo + PI), o mesmo para a entrega e para os termos de busca
+  const applySelection = useCallback((rows: ProcessedCampaignData[]) => {
+    let d = rows;
     if (periodFilter === '7days') d = d.filter(i => i.date >= sevenDaysAgoFromMaxDate);
     if (selectedVehicle) d = d.filter(i => i.veiculo === selectedVehicle);
     if (selectedPI) d = d.filter(i => i.numeroPi === selectedPI);
     return d;
-  }, [campaignData, periodFilter, sevenDaysAgoFromMaxDate, selectedVehicle, selectedPI]);
+  }, [periodFilter, sevenDaysAgoFromMaxDate, selectedVehicle, selectedPI]);
+
+  const displayData = useMemo(() => applySelection(campaignData), [applySelection, campaignData]);
 
   const previousPeriodMetrics = useMemo(() => {
     if (periodFilter !== '7days') return null;
@@ -227,7 +230,18 @@ const CampaignDashboardContent = ({
   }, [periodFilter]);
 
   // Termos de busca do Google Search para o card dedicado
-  const searchTermsData = useMemo(() => toSearchTermsData(displayData), [displayData]);
+  const searchTermsData = useMemo(
+    () => toSearchTermsData(
+      applySelection(
+        filteredSearchTerms.filter(
+          d =>
+            toSlug(d.cliente || '') === clientSlug &&
+            toSlug(d.campanha || '') === campaignSlug
+        )
+      )
+    ),
+    [applySelection, filteredSearchTerms, clientSlug, campaignSlug]
+  );
 
   const activeFiltersCount = useMemo(() => {
     let count = 0;

@@ -1,9 +1,8 @@
 import { ProcessedCampaignData, ProcessedSearchData } from '../types/campaign';
 
 /**
- * Extrai as linhas de termo de busca (planilha Google Search) no formato do
- * card SearchTermsAnalysis. Linhas de Google Search do Consolidado, que vêm
- * por anúncio e sem termo, ficam de fora.
+ * Converte as linhas de termo de busca (`filteredSearchTerms` do contexto) para
+ * o formato do card SearchTermsAnalysis. Linhas sem termo ficam de fora.
  *
  * Recebe dados já recortados pela tela (nível, período, veículo, PI), então o
  * card deve ser renderizado com `periodFilter="all"`.

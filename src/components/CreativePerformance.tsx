@@ -93,9 +93,9 @@ const CreativePerformance = ({ data }: CreativePerformanceProps) => {
     const tiposCompraSet = new Set<string>();
 
     data.forEach(item => {
-      // Linha de termo de busca não é criativo — fica de fora. Google Search
-      // vindo do Consolidado (por anúncio, sem termo) continua aparecendo.
-      if (item.searchTerm) return;
+      // Linha sem anúncio (total do Google Search) não é criativo — fica de fora.
+      // Google Search vindo do Consolidado, por anúncio, continua aparecendo.
+      if (!item.adName) return;
       if (item.campanha) campanhasSet.add(item.campanha);
       if (item.veiculo) veiculosSet.add(item.veiculo);
       if (item.tipoDeCompra) tiposCompraSet.add(item.tipoDeCompra);
@@ -111,8 +111,8 @@ const CreativePerformance = ({ data }: CreativePerformanceProps) => {
   // Filter and aggregate data by creative (adName)
   const creativeData = useMemo(() => {
     // Os dados já vêm filtrados do componente pai (displayData)
-    // Termos de busca são analisados no card próprio, não aqui.
-    let filteredData = data.filter(d => !d.searchTerm);
+    // Linha sem anúncio (total do Google Search) não é criativo.
+    let filteredData = data.filter(d => d.adName);
 
     // Apply local filters (veículo e tipo de compra)
     if (selectedVeiculo !== 'all') {

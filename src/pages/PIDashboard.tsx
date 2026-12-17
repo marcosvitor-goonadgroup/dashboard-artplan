@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { CampaignProvider, useCampaign } from '../contexts/CampaignContext';
 import BigNumbers from '../components/BigNumbers';
 import ImpressionsChart from '../components/ImpressionsChart';
@@ -15,6 +15,7 @@ import adDeskWhite from '../images/ad-desk-white.svg';
 import { subDays, startOfDay, format } from 'date-fns';
 import { toSlug } from '../utils/slug';
 import { toSearchTermsData } from '../utils/searchTerms';
+import { ProcessedCampaignData } from '../types/campaign';
 
 interface PIDashboardProps {
   clientSlug: string;
@@ -72,7 +73,7 @@ const PIHeader = ({
 );
 
 const PIDashboardContent = ({ clientSlug, campaignSlug, piSlug }: PIDashboardProps) => {
-  const { loading, error, filteredData, filters, setFilters, data, agencia } = useCampaign();
+  const { loading, error, filteredData, filteredSearchTerms, filters, setFilters, data, agencia } = useCampaign();
 
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [periodFilter, setPeriodFilter] = useState<'7days' | 'all'>('7days');
@@ -163,13 +164,15 @@ const PIDashboardContent = ({ clientSlug, campaignSlug, piSlug }: PIDashboardPro
     return map;
   }, [data]);
 
-  // displayData aplica filtro de período + veículo em cima dos dados do PI
-  const displayData = useMemo(() => {
-    let d = piData;
+  // Recorte da tela (período + veículo), o mesmo para a entrega e para os termos de busca
+  const applySelection = useCallback((rows: ProcessedCampaignData[]) => {
+    let d = rows;
     if (periodFilter === '7days') d = d.filter(i => i.date >= sevenDaysAgoFromMaxDate);
     if (selectedVehicle) d = d.filter(i => i.veiculo === selectedVehicle);
     return d;
-  }, [piData, periodFilter, sevenDaysAgoFromMaxDate, selectedVehicle]);
+  }, [periodFilter, sevenDaysAgoFromMaxDate, selectedVehicle]);
+
+  const displayData = useMemo(() => applySelection(piData), [applySelection, piData]);
 
   const previousPeriodMetrics = useMemo(() => {
     if (periodFilter !== '7days') return null;
@@ -194,9 +197,20 @@ const PIDashboardContent = ({ clientSlug, campaignSlug, piSlug }: PIDashboardPro
     };
   }, [piData, periodFilter, maxAvailableDate, sevenDaysAgoFromMaxDate]);
 
-  // Termos de busca do Google Search (uma linha por termo) para o card
-  // dedicado. Reaproveita displayData (já filtrado por período/veículo).
-  const searchTermsData = useMemo(() => toSearchTermsData(displayData), [displayData]);
+  // Termos de busca do Google Search (uma linha por termo) para o card dedicado
+  const searchTermsData = useMemo(
+    () => toSearchTermsData(
+      applySelection(
+        filteredSearchTerms.filter(
+          d =>
+            toSlug(d.cliente || '') === clientSlug &&
+            toSlug(d.campanha || '') === campaignSlug &&
+            d.numeroPi === piSlug
+        )
+      )
+    ),
+    [applySelection, filteredSearchTerms, clientSlug, campaignSlug, piSlug]
+  );
 
   const activeFiltersCount = useMemo(() => {
     let count = 0;

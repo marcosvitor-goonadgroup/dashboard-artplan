@@ -53,7 +53,7 @@ export interface ProcessedCampaignData {
   cliente: string;
   agencia: string;
   realInvestment?: number; // Investimento calculado pela tabela de preços
-  searchTerm?: string; // Palavra-chave (apenas para veículo Google Search)
+  searchTerm?: string; // Termo de busca (só nas linhas de fetchSearchTerms, usadas no card de termos)
 }
 
 export interface CampaignMetrics {

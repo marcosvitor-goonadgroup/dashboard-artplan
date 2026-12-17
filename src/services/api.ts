@@ -5,21 +5,58 @@ import {
   AGENCY_NAME,
   CAMPAIGN_SHEETS,
   DEFAULT_CLIENT,
-  GOOGLE_SEARCH_SHEETS,
+  GOOGLE_SEARCH_TERMS_SHEETS,
+  GOOGLE_SEARCH_TOTALS_SHEETS,
   PI_INFO_SHEET,
   matchesKnownClient,
   sheetUrl
 } from '../config/agency';
 
-const CAMPAIGN_API_URLS = CAMPAIGN_SHEETS.map(s => sheetUrl(s.id, s.range));
+interface SheetSource {
+  id: string;
+  range: string;
+}
 
-// Google Search vem de planilhas próprias, com granularidade por termo de busca
-// (uma linha por termo/dia) e cabeçalho diferente do Consolidado.
-const GOOGLE_SEARCH_API_URLS = GOOGLE_SEARCH_SHEETS.map(s => sheetUrl(s.id, s.range));
+// A API roda na Vercel, que recusa respostas acima de 4,5 MB. Por isso as abas
+// que crescem todo dia são lidas em fatias. O tamanho da fatia depende do peso
+// da linha: o Consolidado chega a ~1,1 KB (URL de imagem), o termo a ~0,3 KB.
+// Não vale fatiar menor: cada fatia é uma leitura a mais na API, que passa a
+// responder erro 500 quando recebe muitas leituras em sequência.
+const CAMPAIGN_PAGE_ROWS = 3000;
+const SEARCH_PAGE_ROWS = 13000;
 
 const PI_INFO_API_URLS = PI_INFO_SHEET
   ? PI_INFO_SHEET.ranges.map(range => sheetUrl(PI_INFO_SHEET!.id, range))
   : [];
+
+/**
+ * Lê uma aba inteira em fatias de `pageRows` linhas e devolve as linhas juntas,
+ * com o cabeçalho na primeira posição.
+ *
+ * Cada fatia recomeça na última linha da anterior (descartada na junção): pedir
+ * uma linha além do fim da aba devolve erro 500, e essa sabidamente existe.
+ * Se uma fatia falhar a leitura toda falha, para nunca exibir total parcial.
+ */
+const fetchSheetValues = async (
+  { id, range }: SheetSource,
+  pageRows: number
+): Promise<string[][]> => {
+  const values: string[][] = [];
+
+  for (let firstRow = 1; ; firstRow += pageRows - 1) {
+    const url = sheetUrl(id, `'${range}'!${firstRow}:${firstRow + pageRows - 1}`);
+    const response = await axios.get<ApiResponse>(url);
+    if (!response.data.success) {
+      console.error(`A API recusou a leitura da planilha (${url})`);
+      return [];
+    }
+
+    const page = response.data.data.values ?? [];
+    for (let i = firstRow === 1 ? 0 : 1; i < page.length; i++) values.push(page[i]);
+
+    if (page.length < pageRows) return values;
+  }
+};
 
 const parseNumber = (value: string): number => {
   if (!value || value === '') return 0;
@@ -152,10 +189,9 @@ const mapConsolidadoData = (values: string[][]): ProcessedCampaignData[] => {
   return out;
 };
 
-// Mapeia a planilha do Google Search (linha por termo de busca) para o mesmo
-// formato ProcessedCampaignData usado no restante do dashboard, preservando o
-// termo em `searchTerm`. Assim a entrega já entra somada nos totais, no card
-// do PI e em Performance por Veículo, sem tratamento especial.
+// Mapeia as planilhas do Google Search para o mesmo formato
+// ProcessedCampaignData usado no restante do dashboard. Serve às duas fontes: o
+// cabeçalho é o mesmo, e só a de termos tem a coluna que preenche `searchTerm`.
 const mapGoogleSearchData = (values: string[][]): ProcessedCampaignData[] => {
   if (!values || values.length <= 1) return [];
 
@@ -206,39 +242,39 @@ const mapGoogleSearchData = (values: string[][]): ProcessedCampaignData[] => {
   return out;
 };
 
-const fetchGoogleSearchData = async (): Promise<ProcessedCampaignData[]> => {
+const fetchGoogleSearchSheets = async (sheets: SheetSource[]): Promise<ProcessedCampaignData[]> => {
   const results = await Promise.allSettled(
-    GOOGLE_SEARCH_API_URLS.map(url => axios.get<ApiResponse>(url))
+    sheets.map(sheet => fetchSheetValues(sheet, SEARCH_PAGE_ROWS))
   );
 
   const out: ProcessedCampaignData[] = [];
   results.forEach((result, index) => {
     // Falha no Google Search não deve derrubar o carregamento do restante.
     if (result.status === 'rejected') {
-      console.error(`Erro ao buscar dados do Google Search (${GOOGLE_SEARCH_API_URLS[index]}):`, result.reason);
+      console.error(`Erro ao buscar dados do Google Search (aba "${sheets[index].range}"):`, result.reason);
       return;
     }
-    if (!result.value.data.success) return;
-    out.push(...mapGoogleSearchData(result.value.data.data.values));
+    mapGoogleSearchData(result.value).forEach(row => out.push(row));
   });
   return out;
 };
 
+/**
+ * Termos de busca do Google Search, só para o card dedicado. Não somar com
+ * `fetchCampaignData`, que já traz a entrega completa do Google Search.
+ */
+export const fetchSearchTerms = (): Promise<ProcessedCampaignData[]> =>
+  fetchGoogleSearchSheets(GOOGLE_SEARCH_TERMS_SHEETS);
+
+/** Entrega de todas as campanhas: Consolidado + totais do Google Search. */
 export const fetchCampaignData = async (): Promise<ProcessedCampaignData[]> => {
   try {
-    const [responses, googleSearchData] = await Promise.all([
-      Promise.all(CAMPAIGN_API_URLS.map(url => axios.get<ApiResponse>(url))),
-      fetchGoogleSearchData()
+    const [campaignSheets, googleSearchTotals] = await Promise.all([
+      Promise.all(CAMPAIGN_SHEETS.map(sheet => fetchSheetValues(sheet, CAMPAIGN_PAGE_ROWS))),
+      fetchGoogleSearchSheets(GOOGLE_SEARCH_TOTALS_SHEETS)
     ]);
 
-    const allData: ProcessedCampaignData[] = [];
-    responses.forEach(response => {
-      if (!response.data.success) return;
-      allData.push(...mapConsolidadoData(response.data.data.values));
-    });
-    allData.push(...googleSearchData);
-
-    return allData;
+    return [...campaignSheets.flatMap(mapConsolidadoData), ...googleSearchTotals];
   } catch (error) {
     console.error('Erro ao buscar dados das campanhas:', error);
     throw error;

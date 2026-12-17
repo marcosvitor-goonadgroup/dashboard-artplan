@@ -13,8 +13,8 @@ interface CreativeAnalysisProps {
 }
 
 const CreativeAnalysis = ({ data: rawData, periodFilter, selectedCampaign }: CreativeAnalysisProps) => {
-  // Linhas de termo de busca não são criativos (viraria um criativo "Sem nome").
-  const data = useMemo(() => rawData.filter(d => !d.searchTerm), [rawData]);
+  // Linha sem anúncio (total do Google Search) não é criativo: viraria um "Sem nome".
+  const data = useMemo(() => rawData.filter(d => d.adName), [rawData]);
 
   const [analysis, setAnalysis] = useState<string>('');
   const [loading, setLoading] = useState(false);

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { CampaignProvider, useCampaign } from '../contexts/CampaignContext';
 import BigNumbers from '../components/BigNumbers';
 import ImpressionsChart from '../components/ImpressionsChart';
@@ -19,6 +19,7 @@ import { subDays, startOfDay, format } from 'date-fns';
 import { toSlug } from '../utils/slug';
 import { toSearchTermsData } from '../utils/searchTerms';
 import { getClientLogo } from '../config/clientLogos';
+import { ProcessedCampaignData } from '../types/campaign';
 
 interface ClientHeaderProps {
   clientName: string;
@@ -87,7 +88,7 @@ const ClientHeader = ({ clientName, clientLogo, agencia, onOpenFilters, onClearF
 );
 
 const ClientDashboardContent = ({ clientSlug }: { clientSlug: string }) => {
-  const { loading, error, filteredData, filters, setFilters, data, agencia } = useCampaign();
+  const { loading, error, filteredData, filteredSearchTerms, filters, setFilters, data, agencia } = useCampaign();
 
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [periodFilter, setPeriodFilter] = useState<'7days' | 'all'>('7days');
@@ -178,15 +179,17 @@ const ClientDashboardContent = ({ clientSlug }: { clientSlug: string }) => {
     return map;
   }, [data]);
 
-  // displayData: clientData com filtros de seleção (sem filtro de período — o gráfico faz isso internamente)
-  const displayData = useMemo(() => {
-    let d = clientData;
+  // Recorte da tela (período + seleções), o mesmo para a entrega e para os termos de busca
+  const applySelection = useCallback((rows: ProcessedCampaignData[]) => {
+    let d = rows;
     if (periodFilter === '7days') d = d.filter(i => i.date >= sevenDaysAgoFromMaxDate);
     if (selectedCampaign) d = d.filter(i => i.campanha === selectedCampaign);
     if (selectedVehicle) d = d.filter(i => i.veiculo === selectedVehicle);
     if (selectedPI) d = d.filter(i => i.numeroPi === selectedPI);
     return d;
-  }, [clientData, periodFilter, selectedCampaign, selectedVehicle, selectedPI, sevenDaysAgoFromMaxDate]);
+  }, [periodFilter, selectedCampaign, selectedVehicle, selectedPI, sevenDaysAgoFromMaxDate]);
+
+  const displayData = useMemo(() => applySelection(clientData), [applySelection, clientData]);
 
   const previousPeriodMetrics = useMemo(() => {
     if (periodFilter !== '7days') return null;
@@ -233,7 +236,12 @@ const ClientDashboardContent = ({ clientSlug }: { clientSlug: string }) => {
   }, [displayData]);
 
   // Termos de busca do Google Search para o card dedicado
-  const searchTermsData = useMemo(() => toSearchTermsData(displayData), [displayData]);
+  const searchTermsData = useMemo(
+    () => toSearchTermsData(
+      applySelection(filteredSearchTerms.filter(d => toSlug(d.cliente || '') === clientSlug))
+    ),
+    [applySelection, filteredSearchTerms, clientSlug]
+  );
 
   const activeFiltersCount = useMemo(() => {
     let count = 0;

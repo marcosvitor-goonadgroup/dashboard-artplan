@@ -49,12 +49,24 @@ export const CAMPAIGN_SHEETS: Array<{ id: string; range: string }> = [
 ];
 
 /**
- * Planilhas do Google Search (uma linha por termo de busca).
- * Lista vazia desliga o card de Termos de Busca.
+ * Google Search usa duas fontes, porque o relatório por termo de busca não traz
+ * toda a entrega da campanha (somar os termos dá menos que o realizado).
  *
- * O cliente vem da coluna "Account Name" quando a planilha não tem "Cliente".
+ * TOTALS: uma linha por dia/grupo de anúncios, sem abrir por termo. É a entrega
+ * oficial: alimenta big numbers, gráfico, campanhas, veículos e PI.
+ *
+ * TERMS: uma linha por dia/termo. Alimenta só o card de Termos de Busca e nunca
+ * entra em totais, senão a entrega seria contada duas vezes. Lista vazia desliga
+ * o card.
+ *
+ * Nas duas, o cliente vem da coluna "Account Name" quando não há "Cliente".
  */
-export const GOOGLE_SEARCH_SHEETS: Array<{ id: string; range: string }> = [
+export const GOOGLE_SEARCH_TOTALS_SHEETS: Array<{ id: string; range: string }> = [
+  // SESI
+  { id: '1XAP9OYa_1eZj7dl-8dE467u3kpkZzx0cywUUvlFDiHU', range: 'Google Search - Geral' }
+];
+
+export const GOOGLE_SEARCH_TERMS_SHEETS: Array<{ id: string; range: string }> = [
   // SESI
   { id: '1XAP9OYa_1eZj7dl-8dE467u3kpkZzx0cywUUvlFDiHU', range: 'Google Search' }
 ];

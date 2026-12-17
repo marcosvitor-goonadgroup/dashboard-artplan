@@ -45,7 +45,6 @@ const COLUMNS: ExportColumn[] = [
   { header: 'Nome da Campanha', type: 'text', width: 40, value: r => r.campaignName },
   { header: 'Grupo de Anúncios', type: 'text', width: 32, value: r => r.adSetName },
   { header: 'Anúncio', type: 'text', width: 32, value: r => r.adName },
-  { header: 'Termo de Busca', type: 'text', width: 26, value: r => r.searchTerm ?? '' },
 
   // --- Entrega (valores brutos, somáveis em tabela dinâmica) ---
   { header: 'Investimento (R$)', type: 'currency', width: 16, value: r => r.cost },
